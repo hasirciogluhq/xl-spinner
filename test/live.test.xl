@@ -2,7 +2,7 @@
 // end, however fast they are stopped.
 from "std" import Vec, Suite, T, suiteInit, test, suiteRun, expectTrue, expectFalse, sysClockNanos
 from "std/sys/poll" import Poller
-from "../index" import Spinner, SpinnerOptions, defaultOptions, ProgressBar, defaultBarOptions
+from "../src/index" import Spinner, SpinnerOptions, defaultOptions, ProgressBar, defaultBarOptions
 
 fn forced() -> SpinnerOptions {
     local o = defaultOptions()
