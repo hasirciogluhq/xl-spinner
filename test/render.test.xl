@@ -1,9 +1,9 @@
 // Unit tests: what is drawn, without a terminal.
 from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr
 from "github.com/hasirciogluhq/xl-color" import setEnabled
-from "../index" import Attribute, DOTS, BOUNCE, bar, defaultBarOptions
-from "../spinner" import signsOf, spinnerLine
-from "../bar" import barLine, clock
+from "../src/index" import Attribute, DOTS, BOUNCE, bar, defaultBarOptions
+from "../src/spinner" import signsOf, spinnerLine
+from "../src/bar" import barLine, clock
 
 fn same(t: *T, got: String, want: str) {
     expectEqStr(t, got.asStr(), want)

@@ -1,7 +1,7 @@
 // A spinner and a progress bar. Written to a pipe only the lines that stay are left; test/demo.out holds them.
 from "std" import Vec
 from "std/sys/poll" import Poller
-from "../index" import Spinner, ProgressBar
+from "../src/index" import Spinner, ProgressBar
 
 /// The work of the demo: waiting.
 fn work(ms: i32) {
