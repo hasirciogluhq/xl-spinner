@@ -1,0 +1,46 @@
+// One line of the terminal that is drawn over and over.
+from "std" import String, files, ioWrite
+from "std/os/env" import get
+
+const CLEAR = "\r\x1b[2K"
+const NO_WRAP = "\x1b[?7l"      // DECAWM off: a line wider than the terminal is cut instead of wrapped, so \r still reaches its
+const WRAP = "\x1b[?7h"         // start (https://vt100.net/docs/vt510-rm/DECAWM.html)
+
+/// Whether a line on `fd` can be drawn over: a terminal that takes escape sequences.
+export fn canAnimate(fd: i32) -> bool {
+    local name = String("TERM")
+    return files.enableEscapes(fd) && !get(&name).unwrapOr(String()).equals("dumb")
+}
+
+/// Replaces the current line by `line` and goes back to its start.
+export fn redraw(fd: i32, line: *String) {
+    local out = String(CLEAR)
+    out.append(NO_WRAP)
+    out.append(line)
+    out.append(WRAP)
+    out.push(b'\r')
+    write(fd, &out)
+}
+
+/// Replaces the current line by `line` for good. Without `animated` nothing was drawn, so there is nothing to clear.
+export fn finishLine(fd: i32, line: str, animated: bool) {
+    local out = String(animated ? CLEAR : "")
+    out.append(line)
+    out.push(b'\n')
+    write(fd, &out)
+}
+
+export fn clearLine(fd: i32) {
+    local out = String(CLEAR)
+    write(fd, &out)
+}
+
+/// One write per change, so what other threads print does not land inside a sequence.
+fn write(fd: i32, text: *String) {
+    local at: usize = 0
+    while at < text.length() {
+        local n = ioWrite(fd, text.asStr()[at..].ptr, text.length() - at)
+        if n <= 0 { return }
+        at += n as usize
+    }
+}

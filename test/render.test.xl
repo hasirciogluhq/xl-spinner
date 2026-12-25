@@ -1,0 +1,54 @@
+// Unit tests: what is drawn, without a terminal.
+from "std" import String, Suite, T, suiteInit, test, suiteRun, expectEq, expectEqStr
+from "github.com/hasirciogluhq/xl-color" import setEnabled
+from "../index" import Attribute, DOTS, BOUNCE, bar, defaultBarOptions
+from "../spinner" import signsOf, spinnerLine
+from "../bar" import barLine, clock
+
+fn same(t: *T, got: String, want: str) {
+    expectEqStr(t, got.asStr(), want)
+}
+
+fn spinners(t: *T) {
+    expectEq(t, signsOf(DOTS.signs).length() as i64, 10)
+    local bounce = signsOf(BOUNCE.signs)
+    expectEq(t, bounce.length() as i64, 6)
+    expectEqStr(t, bounce.get(1).asStr(), "[ =  ]")
+    setEnabled(true)
+    same(t, spinnerLine("⠋", "Loading", Attribute.FgCyan, 2), "\x1b[36m⠋\x1b[0m Loading")
+    setEnabled(false)
+    same(t, spinnerLine("✓", "Loaded", Attribute.FgGreen, 2), "✓ Loaded")
+}
+
+fn bars(t: *T) {
+    same(t, bar(0, 100, 4), "░░░░")
+    same(t, bar(50, 100, 4), "██░░")
+    same(t, bar(60, 100, 4), "██▍░")
+    same(t, bar(100, 100, 4), "████")
+    same(t, bar(300, 100, 4), "████")
+    same(t, bar(0, 0, 4), "████")
+    same(t, bar(1, 2, 5, true), "##---")
+    same(t, bar(9223372036854775808, 18446744073709551615, 4), "██░░")
+}
+
+fn lines(t: *T) {
+    setEnabled(false)
+    local o = defaultBarOptions()
+    o.width = 4
+    same(t, barLine("Copy", 25, 100, 1000, o), "Copy █░░░  25% 25/100 0:03")
+    same(t, barLine("", 0, 100, 1000, o), "░░░░   0% 0/100")
+    same(t, barLine("", 999, 1000, 0, o), "███▉  99% 999/1000 0:00")
+    same(t, barLine("", 100, 100, 1000, o), "████ 100% 100/100")
+    same(t, clock(59999), "0:59")
+    same(t, clock(61000), "1:01")
+    same(t, clock(3661000), "1:01:01")
+}
+
+@entry fn main() -> i32 {
+    local s = Suite { }
+    suiteInit(&s)
+    test(&s, "spinner", spinners)
+    test(&s, "bar", bars)
+    test(&s, "progress line", lines)
+    return suiteRun(&s)
+}
