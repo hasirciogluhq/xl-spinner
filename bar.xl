@@ -1,0 +1,164 @@
+// A progress bar: `Downloading ██████████▌░░░░░░░░░  52% 52/100 0:03`.
+from "std" import String, fmtAppend, sysClockNanos
+from "github.com/hasirciogluhq/xl-color" import Color, Attribute
+from "terminal" import canAnimate, redraw, finishLine, clearLine
+
+const REDRAW_MS: i64 = 50
+
+/// Start from `defaultBarOptions()` and change what differs.
+export struct BarOptions {
+    width: usize            // the columns of the bar itself
+    color: Attribute        // of its filled part
+    fd: i32                 // 2 standard error, 1 standard output
+    animated: bool          // false: only the last line is written
+    ascii: bool             // `#` and `-` instead of blocks
+}
+
+/// 30 green columns on standard error, animated when that is a terminal.
+export fn defaultBarOptions() -> BarOptions {
+    return BarOptions { width: 30, color: Attribute.FgGreen, fd: 2, animated: canAnimate(2), ascii: false }
+}
+
+/// `width` columns, `done / total` of them filled, to an eighth of a column. More than `total` counts as all of it, and a
+/// `total` of 0 is full.
+export fn bar(done: u64, total: u64, width: usize) -> String {
+    return bar(done, total, width, false)
+}
+
+export fn bar(done: u64, total: u64, width: usize, ascii: bool) -> String {
+    local steps: usize = ascii ? 1 : 8
+    local filled = (share(done, total) * ((width * steps) as f64)) as usize
+    local out = String()
+    for i in 0..width {
+        local part = filled > i * steps ? filled - i * steps : 0 as usize
+        out.append(ascii ? (part > 0 ? "#" : "-") : block(part))
+    }
+    return out
+}
+
+/// A column of which `part` eighths are filled.
+fn block(part: usize) -> str {
+    switch part {
+        case 0 { return "░" }
+        case 1 { return "▏" }
+        case 2 { return "▎" }
+        case 3 { return "▍" }
+        case 4 { return "▌" }
+        case 5 { return "▋" }
+        case 6 { return "▊" }
+        case 7 { return "▉" }
+        default { return "█" }
+    }
+}
+
+/// How much of `total` is done, from 0.0 to 1.0.
+fn share(done: u64, total: u64) -> f64 {
+    return done >= total ? 1.0 : done as f64 / (total as f64)
+}
+
+/// Milliseconds as `m:ss` or `h:mm:ss`.
+export fn clock(ms: i64) -> String {
+    local seconds = ms / 1000
+    local out = String()
+    if seconds >= 3600 { fmtAppend(&out, "{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+    else { fmtAppend(&out, "{}:{:02}", seconds / 60, seconds % 60) }
+    return out
+}
+
+/// The whole line after `elapsedMs`: text, bar, percent, count and the time that is left at the speed so far.
+export fn barLine(text: str, done: u64, total: u64, elapsedMs: i64, options: BarOptions) -> String {
+    local out = String()
+    if text.len > 0 {
+        out.append(text)
+        out.push(b' ')
+    }
+    local color = Color(options.color)
+    local drawn = bar(done, total, options.width, options.ascii)
+    out.append(color.wrap(drawn.asStr(), options.fd))
+    fmtAppend(&out, " {:3}% {}/{}", (share(done, total) * 100.0) as i64, done, total)
+    if done > 0 && done < total {
+        local left = clock((elapsedMs as f64 * ((total - done) as f64) / (done as f64)) as i64)
+        fmtAppend(&out, " {}", &left)
+    }
+    return out
+}
+
+/// Shows how much of `total` is done. It draws when it is told of progress, at most every 50 ms, on the thread that tells it.
+export class ProgressBar {
+    text: String
+    done: u64
+    total: u64
+    options: BarOptions
+    started: i64            // in nanoseconds, as the clock gives them
+    drawn: i64
+    open: bool
+
+    fn init(self, text: str, total: u64) {
+        self.start(text, total, defaultBarOptions())
+    }
+
+    fn init(self, text: str, total: u64, options: BarOptions) {
+        self.start(text, total, options)
+    }
+
+    fn drop(self) {
+        self.stop()
+    }
+
+    fn start(self, text: str, total: u64, options: BarOptions) {
+        self.text = String(text)
+        self.done = 0
+        self.total = total
+        self.options = options
+        self.started = sysClockNanos()
+        self.open = true
+        self.draw()
+    }
+
+    /// `n` more are done.
+    fn add(self, n: u64) {
+        self.set(self.done + n)
+    }
+
+    /// `done` are done in all.
+    fn set(self, done: u64) {
+        self.done = done
+        if done >= self.total || sysClockNanos() - self.drawn >= REDRAW_MS * 1000000 { self.draw() }
+    }
+
+    fn setText(self, text: str) {
+        self.text = String(text)
+        self.draw()
+    }
+
+    /// Writes a line above the bar.
+    fn log(self, line: str) {
+        finishLine(self.options.fd, line, self.open && self.options.animated)
+        self.draw()
+    }
+
+    fn draw(self) {
+        if !self.open || !self.options.animated { return }
+        self.drawn = sysClockNanos()
+        local line = self.line()
+        redraw(self.options.fd, &line)
+    }
+
+    fn line(self) -> String {
+        return barLine(self.text.asStr(), self.done, self.total, (sysClockNanos() - self.started) / 1000000, self.options)
+    }
+
+    /// Leaves the bar as it is and goes to the next line.
+    fn finish(self) {
+        if !self.open { return }
+        local line = self.line()
+        finishLine(self.options.fd, line.asStr(), self.options.animated)
+        self.open = false
+    }
+
+    /// Leaves nothing behind.
+    fn stop(self) {
+        if self.open && self.options.animated { clearLine(self.options.fd) }
+        self.open = false
+    }
+}

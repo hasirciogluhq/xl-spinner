@@ -1,0 +1,6 @@
+[package]
+name = "xl-spinner"
+description = "Spinners and progress bars for the terminal"
+
+[dependencies]
+"github.com/hasirciogluhq/xl-color" = "v0.2.0"

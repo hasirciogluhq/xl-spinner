@@ -1,0 +1,32 @@
+// A spinner and a progress bar. Written to a pipe only the lines that stay are left; test/demo.out holds them.
+from "std" import Vec
+from "std/sys/poll" import Poller
+from "../index" import Spinner, ProgressBar
+
+/// The work of the demo: waiting.
+fn work(ms: i32) {
+    local poller = Poller()
+    local ready = Vec<usize>()
+    poller.wait(&ready, ms)
+}
+
+@entry fn main() -> i32 {
+    local spinner = Spinner("Resolving packages")
+    work(400)
+    spinner.setText("Fetching packages")
+    work(400)
+    spinner.succeed("Fetched 3 packages")
+
+    local progress = ProgressBar("Copying", 40)
+    for i in 0..40 {
+        work(10)
+        progress.add(1)
+    }
+    progress.finish()
+
+    local checks = Spinner("Checking")
+    work(300)
+    checks.log("a line above the spinner")
+    checks.warn("2 warnings")
+    return 0
+}

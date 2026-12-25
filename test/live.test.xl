@@ -1,0 +1,57 @@
+// The drawing thread and the bar with the animation forced on, although standard output is no terminal here: they start, draw and
+// end, however fast they are stopped.
+from "std" import Vec, Suite, T, suiteInit, test, suiteRun, expectTrue, expectFalse, sysClockNanos
+from "std/sys/poll" import Poller
+from "../index" import Spinner, SpinnerOptions, defaultOptions, ProgressBar, defaultBarOptions
+
+fn forced() -> SpinnerOptions {
+    local o = defaultOptions()
+    o.fd = 1
+    o.animated = true
+    o.frames.ms = 5
+    return o
+}
+
+fn turning(t: *T) {
+    local s = Spinner("one", forced())
+    local poller = Poller()
+    local ready = Vec<usize>()
+    poller.wait(&ready, 30)
+    s.setText("two")
+    s.log("a line above")
+    s.succeed("done")
+    expectFalse(t, s.halt())
+    s.stop()
+}
+
+fn stopping(t: *T) {
+    for i in 0..50 { local s = Spinner("short", forced()) }     // dropped at once
+    // A long frame does not hold up the stop.
+    local o = forced()
+    o.frames.ms = 60000
+    local start = sysClockNanos()
+    local slow = Spinner("slow", o)
+    slow.fail("stopped")
+    expectTrue(t, sysClockNanos() - start < 30000000000)
+}
+
+fn counting(t: *T) {
+    local o = defaultBarOptions()
+    o.fd = 1
+    o.animated = true
+    local b = ProgressBar("Copy", 1000, o)
+    for i in 0..1000 { b.add(1) }
+    b.log("a line above")
+    b.finish()
+    b.finish()
+    expectTrue(t, b.done == 1000)
+}
+
+@entry fn main() -> i32 {
+    local s = Suite { }
+    suiteInit(&s)
+    test(&s, "spinner", turning)
+    test(&s, "stop", stopping)
+    test(&s, "bar", counting)
+    return suiteRun(&s)
+}

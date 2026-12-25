@@ -1,0 +1,173 @@
+// A spinner: a line with a moving sign and a text, drawn by a thread of its own while the program works.
+from "std" import String, Vec, Mutex, mutexLock, mutexUnlock, Thread, threadStart, threadJoin, threadValid
+from "std/sys/poll" import Poller
+from "github.com/hasirciogluhq/xl-color" import Color, Attribute
+from "terminal" import canAnimate, redraw, finishLine, clearLine
+
+/// The signs of a spinner, one after another and separated by spaces, and how long each one stays.
+export struct Frames { signs: str, ms: i32 }
+
+export const DOTS: Frames = Frames { signs: "⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏", ms: 80 }
+export const LINE: Frames = Frames { signs: "- \\ | /", ms: 130 }
+export const ARC: Frames = Frames { signs: "◜ ◠ ◝ ◞ ◡ ◟", ms: 100 }
+export const BLOCKS: Frames = Frames { signs: "▁ ▃ ▄ ▅ ▆ ▇ ▆ ▅ ▄ ▃", ms: 120 }
+export const BOUNCE: Frames = Frames { signs: "[=   ] [ =  ] [  = ] [   =] [  = ] [ =  ]", ms: 120 }
+export const MOON: Frames = Frames { signs: "🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘", ms: 120 }
+
+/// Start from `defaultOptions()` and change what differs.
+export struct SpinnerOptions {
+    frames: Frames
+    color: Attribute        // of the sign
+    fd: i32                 // 2 standard error, 1 standard output
+    animated: bool          // false: only the last line is written
+}
+
+/// Cyan dots on standard error, animated when that is a terminal.
+export fn defaultOptions() -> SpinnerOptions {
+    return SpinnerOptions { frames: DOTS, color: Attribute.FgCyan, fd: 2, animated: canAnimate(2) }
+}
+
+/// What the program and the drawing thread share.
+class State {
+    lock: Mutex             // for `text`, `running` and the terminal line
+    text: String
+    running: bool
+    options: SpinnerOptions
+    signs: Vec<String>
+    turn: usize
+    poller: Poller          // the thread waits here, so `stop` can wake it
+
+    fn init(self, text: str, options: SpinnerOptions) {
+        self.text = String(text)
+        self.options = options
+        self.signs = signsOf(options.frames.signs)
+        self.turn = 0
+        self.running = options.animated
+        self.poller = Poller()
+    }
+
+    /// Draws the current sign and the text; the caller holds the lock.
+    fn draw(self) {
+        local line = spinnerLine(self.signs.get(self.turn).asStr(), self.text.asStr(), self.options.color, self.options.fd)
+        redraw(self.options.fd, &line)
+    }
+}
+
+/// The signs of `Frames`: a space parts two of them, except between brackets.
+export fn signsOf(signs: str) -> Vec<String> {
+    local out = Vec<String>()
+    local start: usize = 0
+    local open = false
+    for b, i in signs {
+        if b == b'[' { open = true }
+        if b == b']' { open = false }
+        if b == b' ' && !open {
+            out.push(String(signs[start..i]))
+            start = i + 1
+        }
+    }
+    out.push(String(signs[start..]))
+    return out
+}
+
+/// One frame: the sign in its color and the text.
+export fn spinnerLine(sign: str, text: str, color: Attribute, fd: i32) -> String {
+    local c = Color(color)
+    local line = c.wrap(sign, fd)
+    line.push(b' ')
+    line.append(text)
+    return line
+}
+
+fn animate(p: *void) {
+    local state = p as *State
+    local ready = Vec<usize>()
+    while true {
+        mutexLock(&state.lock)
+        local running = state.running
+        if running {
+            state.draw()
+            state.turn = (state.turn + 1) % state.signs.length()
+        }
+        mutexUnlock(&state.lock)
+        if !running { return }
+        state.poller.wait(&ready, state.options.frames.ms)
+    }
+}
+
+/// Turns from the moment it is made until `succeed`, `fail`, `warn`, `info` or `stop`, or until it is dropped.
+export class Spinner {
+    state: *State           // on the heap: the thread keeps its address
+    thread: Thread
+
+    fn init(self, text: str) {
+        self.start(text, defaultOptions())
+    }
+
+    fn init(self, text: str, options: SpinnerOptions) {
+        self.start(text, options)
+    }
+
+    fn drop(self) {
+        self.stop()
+        delete self.state
+    }
+
+    fn start(self, text: str, options: SpinnerOptions) {
+        self.state = new State(text, options)
+        if options.animated { self.thread = threadStart(animate, self.state as *void) }
+    }
+
+    /// Changes the text while it turns.
+    fn setText(self, text: str) {
+        mutexLock(&self.state.lock)
+        self.state.text = String(text)
+        if self.state.running { self.state.draw() }
+        mutexUnlock(&self.state.lock)
+    }
+
+    /// Writes a line above the spinner, which keeps turning.
+    fn log(self, line: str) {
+        mutexLock(&self.state.lock)
+        finishLine(self.state.options.fd, line, self.state.running)
+        if self.state.running { self.state.draw() }
+        mutexUnlock(&self.state.lock)
+    }
+
+    /// Stops and leaves nothing behind.
+    fn stop(self) {
+        if self.halt() { clearLine(self.state.options.fd) }
+    }
+
+    /// Stops and leaves `✓ text`.
+    fn succeed(self, text: str) { self.finish("✓", Attribute.FgGreen, text) }
+
+    /// Stops and leaves `✗ text`.
+    fn fail(self, text: str) { self.finish("✗", Attribute.FgRed, text) }
+
+    /// Stops and leaves `! text`.
+    fn warn(self, text: str) { self.finish("!", Attribute.FgYellow, text) }
+
+    /// Stops and leaves `i text`.
+    fn info(self, text: str) { self.finish("i", Attribute.FgBlue, text) }
+
+    /// Stops and leaves `text` after a sign of your own.
+    fn finish(self, sign: str, color: Attribute, text: str) {
+        local animated = self.halt()
+        local fd = self.state.options.fd
+        local line = spinnerLine(sign, text, color, fd)
+        finishLine(fd, line.asStr(), animated)
+    }
+
+    /// Ends the thread. False when it was not turning.
+    fn halt(self) -> bool {
+        mutexLock(&self.state.lock)
+        local running = self.state.running
+        self.state.running = false
+        mutexUnlock(&self.state.lock)
+        if !running { return false }
+        self.state.poller.notify()
+        if threadValid(self.thread) { threadJoin(self.thread) }
+        return true
+    }
+}
