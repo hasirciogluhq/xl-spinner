@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/hasirciogluhq/xl-spinner/compare/v0.1.1...v0.1.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* use xl-color v0.2.3, which builds with std v2 ([#5](https://github.com/hasirciogluhq/xl-spinner/issues/5)) ([271c748](https://github.com/hasirciogluhq/xl-spinner/commit/271c748b15bcac3dc3c28da8b6a758daf874b283))
+
 ## [0.1.1](https://github.com/hasirciogluhq/xl-spinner/compare/v0.1.0...v0.1.1) (2026-12-25)
 
 
