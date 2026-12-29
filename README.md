@@ -76,7 +76,7 @@ A bar belongs to one thread; a spinner may be used from several.
 xl pkg install                   # fetches xl-color
 xl test                          # unit tests
 xl run examples/demo.xl          # a spinner and a bar
-test/run.sh <xlc> <stdlib dir>   # what CI runs
+test/run.sh   # what CI runs
 ```
 
 CI runs the tests on Linux (x86-64, arm64) and Windows x86-64 with the newest `xlc` and stdlib releases.
